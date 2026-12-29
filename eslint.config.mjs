@@ -44,7 +44,10 @@ export default [
         global: 'readonly',
         // Common patterns
         FormData: 'readonly',
-        URLSearchParams: 'readonly'
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
+        AbortSignal: 'readonly',
+        AbortController: 'readonly'
       }
     },
     plugins: {
