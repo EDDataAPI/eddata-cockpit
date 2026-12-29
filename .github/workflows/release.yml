@@ -1,0 +1,68 @@
+name: Release Windows App (Tauri v2)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Next.js client
+        run: npm run build:client
+
+      - name: Build local companion service
+        run: npm run build:service
+
+      - name: Build Tauri v2 Windows app & NSIS installer
+        run: npx tauri build
+
+      - name: Package portable ZIP and collect release assets
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          Copy-Item -Force $nsis.FullName "release-assets/EDData-Cockpit-v$version-x64-setup.exe"
+          $port = "release-assets/portable"
+          New-Item -ItemType Directory -Force -Path $port | Out-Null
+          Copy-Item -Force "src-tauri/target/release/eddata-cockpit.exe" "$port/EDData-Cockpit.exe"
+          Copy-Item -Force "build/bin/EDData-Cockpit Service.exe" "$port/EDData-Cockpit Service.exe"
+          Copy-Item -Recurse -Force "build/bin/client" "$port/client"
+          Copy-Item -Recurse -Force "build/bin/data" "$port/data"
+          Compress-Archive -Path "$port/*" -DestinationPath "release-assets/EDData-Cockpit-v$version-portable.zip" -CompressionLevel Optimal
+          Remove-Item -Recurse -Force $port
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: eddata-cockpit-windows
+          path: release-assets/*
+
+      - name: Create GitHub Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" release-assets/* --title "EDData Cockpit ${{ github.ref_name }}" --generate-notes
