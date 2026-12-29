@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.2.0)
+- Replaced the legacy Go launcher with a native **Tauri v2 (Rust)** Windows desktop shell (`src-tauri/`):
+  - Native Windows WebView2 window (`1280×860`, resizable, dark theme) with **System Tray** icon and quick menu (*Show / Hide Cockpit*, *Open in Browser*, *Quit*).
+  - Automatic free local port selection (starting at `3300`) and background launch of `EDData-Cockpit Service.exe` with `CREATE_NO_WINDOW`.
+  - Wired `on_navigation` and `on_new_window` so external `http(s)://` links open cleanly in the Windows default browser (`rundll32 url.dll,FileProtocolHandler`).
+  - Clean process-tree shutdown on `RunEvent::Exit` via `taskkill /PID <pid> /T /F` (`CREATE_NO_WINDOW`) so no orphaned service processes remain.
+  - Native Windows NSIS installer target (`npm run build` / `npm run build:tauri`).
+
 ### Security (1.1.0)
 - Hardened WebSocket `verifyClient` origin validation in `src/service/main.js` using strict `URL.hostname` checks (`localhost` / `127.0.0.1` / `[::1]`) to prevent Cross-Site WebSocket Hijacking (CSWSH).
 - Wrapped WebSocket `JSON.parse` in `try/catch` to prevent malformed frames from crashing the local service.

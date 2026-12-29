@@ -20,6 +20,7 @@
 You can run EDData Cockpit in a native Windows WebView2 window, on a second monitor, as a VR overlay, or remotely in a browser on a tablet or phone.
 
 ## Features
+- **Native Windows Desktop App (Tauri v2 / Rust)** with WebView2 HUD, System Tray controls, external link routing, and clean process-tree shutdown
 - Live Elite Dangerous Journal & `Status.json` streaming over local WebSocket (`127.0.0.1:3300`)
 - Integrated [`api.eddata.app/v2`](https://api.eddata.app) star system, station, and Powerplay lookups with EDSM exploration fallback
 - Interactive System Map, Navigation Route, Ship Status, Engineering Blueprints, Materials, and Text-to-Speech alerts
@@ -27,7 +28,7 @@ You can run EDData Cockpit in a native Windows WebView2 window, on a second moni
 
 ## Developer Quickstart
 
-Requires **Node.js 26+** and **Go 1.25+** (for building the Windows WebView2 launcher).
+Requires **Node.js 26+** and **Rust (stable)** (for building the native Tauri v2 Windows app & NSIS installer).
 
 ```bash
 git clone https://github.com/EDDataAPI/eddata-cockpit.git
@@ -35,6 +36,12 @@ cd eddata-cockpit
 npm install
 cp .env.example .env
 npm start
+```
+
+To build the native Tauri v2 Windows desktop app and NSIS installer:
+
+```bash
+npm run build
 ```
 
 See [BUILD.md](BUILD.md) for Windows installer packaging instructions, [CHANGELOG.md](CHANGELOG.md) for release history, and [CONTRIBUTORS.md](CONTRIBUTORS.md) for credits.

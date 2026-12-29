@@ -6,3 +6,5 @@ temp/
 .env
 .next
 *.log
+src-tauri/target/
+src-tauri/gen/

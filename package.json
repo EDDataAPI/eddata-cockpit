@@ -1,9 +1,13 @@
 {
   "name": "eddata-cockpit",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "EDData Cockpit - Companion App & Second Screen HUD for Elite Dangerous",
   "scripts": {
-    "build": "npm run build:client && npm run build:app && npm run build:service && npm run build:package",
+    "build": "npm run build:client && npm run build:service && npm run build:tauri",
+    "build:legacy": "npm run build:client && npm run build:app && npm run build:service && npm run build:package",
+    "build:tauri": "tauri build",
+    "dev:tauri": "tauri dev",
+    "tauri": "tauri",
     "build:client": "cd src/client && next build",
     "build:app": "node scripts/build-app.js",
     "build:service": "node scripts/build-service.js",
@@ -28,6 +32,7 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@yao-pkg/pkg": "^6.10.1",
     "changeexe": "^1.0.2",
     "csvtojson": "^2.0.10",
