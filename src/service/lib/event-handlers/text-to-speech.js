@@ -91,7 +91,7 @@ class TextToSpeech {
     const preferences = fs.existsSync(PREFERENCES_FILE) ? JSON.parse(fs.readFileSync(PREFERENCES_FILE)) : {}
     if (preferences?.voice) return preferences.voice
 
-    return await this.getVoices()[0]
+    return (await this.getVoices())[0]
   }
 
   getVoices () {

@@ -36,17 +36,18 @@ class NavRoute {
           jumpsToDestination++
         }
 
-        // Look up system in EDSM (if it's not alrady in cache) to see if it's
+        // Look up system in EDData/EDSM (if it's not already in cache) to see if it's
         // a previously explored system
-        if (!global.CACHE.SYSTEMS[system.StarSystem.toLowerCase()]) {
+        const routeCacheKey = system.StarSystem.toLowerCase()
+        if (!global.CACHE.SYSTEMS.get(routeCacheKey)) {
           const systemFromESDM = await EDSM.system(system.StarSystem)
           const systemMap = new SystemMap(systemFromESDM)
-          global.CACHE.SYSTEMS[system.StarSystem.toLowerCase()] = {
+          global.CACHE.SYSTEMS.set(routeCacheKey, {
             ...systemFromESDM,
             ...systemMap
-          }
+          })
         }
-        const cacheResponse = global.CACHE.SYSTEMS[system.StarSystem.toLowerCase()]
+        const cacheResponse = global.CACHE.SYSTEMS.get(routeCacheKey)
 
         // FIXME Refactor this if how objects orbiting a null point changes
         // Currently there is always at least one "star" for a system, an

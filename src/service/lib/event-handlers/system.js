@@ -52,7 +52,7 @@ class System {
     // System information
     if (event.SystemAllegiance) currentLocation.allegiance = event.SystemAllegiance
     if (event.SystemGovernment_Localised || event.SystemGovernment) currentLocation.government = event.SystemGovernment_Localised || event.SystemGovernment
-    if (event.SystemSecurity_Localised || event.SystemSecurity) currentLocation.government = event.SystemSecurity_Localised || event.SystemSecurity
+    if (event.SystemSecurity_Localised || event.SystemSecurity) currentLocation.security = event.SystemSecurity_Localised || event.SystemSecurity
     if (event.Population) currentLocation.population = event.Population
     if (event?.SystemFaction?.Name) currentLocation.faction = event.SystemFaction.Name
     if (event?.SystemFaction?.FactionState) currentLocation.state = event.SystemFaction.FactionState
@@ -88,7 +88,8 @@ class System {
     // Check for entry in cache in case we have it already
     // Note: System names are unique (they can change, but will still be unique)
     // so is okay to use them as a key.
-    if (!global.CACHE.SYSTEMS[systemName.toLowerCase()] || useCache === false) {
+    const cacheKey = systemName.toLowerCase()
+    if (!global.CACHE.SYSTEMS.get(cacheKey) || useCache === false) {
       // Get system from EDSM
       const system = await EDSM.system(systemName)
 
@@ -169,13 +170,13 @@ class System {
       const systemMap = new SystemMap(system)
 
       // Create/Update cache entry with merged system and system map data
-      global.CACHE.SYSTEMS[systemName.toLowerCase()] = {
+      global.CACHE.SYSTEMS.set(cacheKey, {
         ...system,
         ...systemMap
-      }
+      })
     }
 
-    const cacheResponse = global.CACHE.SYSTEMS[systemName.toLowerCase()] // Get entry from cache
+    const cacheResponse = global.CACHE.SYSTEMS.get(cacheKey) // Get entry from cache
 
     // Determine how many bodies we actaully know of in the current system, and
     // how many we think there are based on FSS Discovery Scan

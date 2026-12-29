@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,7 +18,7 @@ import (
 	"github.com/jmoiron/jsonq"
 )
 
-const LATEST_RELEASE_URL = "https://api.github.com/repos/EDDataAPI/eddata-icarus/releases/latest"
+const LATEST_RELEASE_URL = "https://api.github.com/repos/EDDataAPI/eddata-cockpit/releases/latest"
 
 type Release struct {
 	InstalledVersion string `json:"installedVersion"`
@@ -72,11 +74,15 @@ func CheckForUpdate() (bool, error) {
 
 func InstallUpdate() {
 	release, err := GetLatestRelease()
-	if err == nil {
-		pathToFile, _ := DownloadUpdate(release.DownloadUrl)
-		runElevated(pathToFile)
-		os.Exit(0)
+	if err != nil {
+		return
 	}
+	pathToFile, dlErr := DownloadUpdate(release.DownloadUrl)
+	if dlErr != nil || pathToFile == "" {
+		return
+	}
+	runElevated(pathToFile)
+	os.Exit(0)
 }
 
 func GetCurrentAppVersion() string {
@@ -185,28 +191,46 @@ func GetLatestRelease() (Release, error) {
 	return release, nil
 }
 
+func isTrustedDownloadURL(rawURL string) bool {
+	parsed, err := neturl.Parse(rawURL)
+	if err != nil || parsed.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "github.com" {
+		return strings.HasPrefix(parsed.Path, "/EDDataAPI/eddata-cockpit/releases/download/")
+	}
+	return host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"
+}
+
 func DownloadUpdate(downloadUrl string) (string, error) {
-	tmpDir, err := os.MkdirTemp("", "*")
+	if !isTrustedDownloadURL(downloadUrl) {
+		return "", fmt.Errorf("refusing untrusted update download URL: %s", downloadUrl)
+	}
+
+	tmpDir, err := os.MkdirTemp("", "eddata-cockpit-update-*")
 	if err != nil {
 		return "", err
 	}
-	tmpfile := filepath.Join(tmpDir, "EDData-Icarus Update.exe")
+	tmpfile := filepath.Join(tmpDir, "EDData-Cockpit-Update.exe")
 
-	// Get file to download
-	resp, err := http.Get(downloadUrl)
+	client := http.Client{Timeout: 2 * time.Minute}
+	resp, err := client.Get(downloadUrl)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 
-	// Create file
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("update download failed with HTTP %d", resp.StatusCode)
+	}
+
 	out, err := os.Create(tmpfile)
 	if err != nil {
 		return "", err
 	}
 	defer out.Close()
 
-	// Write to file
 	if _, err = io.Copy(out, resp.Body); err != nil {
 		return "", err
 	}

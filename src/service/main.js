@@ -10,6 +10,7 @@ const http = require('http')
 const httpProxy = require('http-proxy')
 const proxy = httpProxy.createProxyServer({})
 const WebSocket = require('ws')
+const { LRUCache } = require('lru-cache')
 const yargs = require('yargs/yargs')
 const { hideBin } = require('yargs/helpers')
 const packageJson = require('../../package.json')
@@ -32,7 +33,7 @@ const commandLineArgs = yargs(hideBin(process.argv))
   .alias('h', 'help')
   .argv
 
-console.log(`EDData Icarus Service ${packageJson.version}`)
+console.log(`EDData Cockpit Service ${packageJson.version}`)
 
 // Parse command line arguments
 const PORT = commandLineArgs.port || commandLineArgs.p || 3300 // Port to listen on
@@ -95,9 +96,12 @@ global.PORT = PORT
 global.LOG_DIR = LOG_DIR
 global.BROADCAST_EVENT = broadcastEvent
 
-// Initalise simple in-memory object cache (reset when program restarted)
+// Initialize bounded LRU cache (prevents unbounded RAM growth during long exploration sessions)
 global.CACHE = {
-  SYSTEMS: {}
+  SYSTEMS: new LRUCache({
+    max: 500,
+    ttl: 1000 * 60 * 30
+  })
 }
 
 // Don't load events till globals are set
@@ -120,14 +124,21 @@ if (DEVELOPMENT) {
 
 const webSocketServer = new WebSocket.Server({
   server: httpServer,
-  // Validate WebSocket connections - only allow localhost origins
+  // Validate WebSocket connections - strictly allow localhost/127.0.0.1 origins only (prevents CSWSH)
   verifyClient: (info) => {
     const origin = info.origin || info.req.headers.origin || ''
-    const isLocalhost = origin.includes('localhost') || origin.includes('127.0.0.1') || origin === ''
-    if (!isLocalhost) {
-      console.warn('WebSocket connection rejected from origin:', origin)
+    if (origin === '') return true
+    try {
+      const parsed = new URL(origin)
+      const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]'
+      if (!isLocalhost) {
+        console.warn('WebSocket connection rejected from origin:', origin)
+      }
+      return isLocalhost
+    } catch {
+      console.warn('WebSocket connection rejected with invalid origin:', origin)
+      return false
     }
-    return isLocalhost
   }
 })
 
@@ -137,7 +148,14 @@ function webSocketDebugMessage () { /* console.log(...arguments) */ }
 webSocketServer.on('connection', socket => {
   webSocketDebugMessage('WebSocket connection open')
   socket.on('message', async (event) => {
-    const { requestId, name, message } = JSON.parse(event)
+    let parsed
+    try {
+      parsed = JSON.parse(event)
+    } catch (parseErr) {
+      console.warn('Ignoring malformed WebSocket message:', parseErr.message)
+      return
+    }
+    const { requestId, name, message } = parsed || {}
     webSocketDebugMessage('WebSocket message received', name, event.toString())
     if (eventHandlers[name]) {
       try {

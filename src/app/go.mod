@@ -1,4 +1,4 @@
-module icarus-terminal
+module eddata-cockpit
 
 go 1.25
 

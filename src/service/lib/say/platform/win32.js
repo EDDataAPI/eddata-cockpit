@@ -60,7 +60,8 @@ class SayPlatformWin32 extends SayPlatformBase {
 
     if (!filename) throw new Error('Filename must be provided in export();')
     else {
-      psCommand += `$speak.SetOutputToWaveFile('${filename}');`
+      const sanitizedFilename = String(filename).replace(/[';$`]/g, '')
+      psCommand += `$speak.SetOutputToWaveFile('${sanitizedFilename}');`
     }
 
     psCommand += '$speak.Speak([Console]::In.ReadToEnd());$speak.Dispose()'
@@ -74,7 +75,7 @@ class SayPlatformWin32 extends SayPlatformBase {
 
   runStopCommand () {
     this.child.stdin.pause()
-    childProcess.exec(`taskkill /pid ${this.child.pid} /T /F`)
+    childProcess.execFile('taskkill', ['/pid', String(this.child.pid), '/T', '/F'])
   }
 
   convertSpeed (speed) {
