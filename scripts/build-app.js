@@ -41,9 +41,9 @@ function clean () {
 async function build () {
   if (DEBUG_CONSOLE) {
     // Build that opens console output to a terminal
-    execSync(`cd src/app && go build -o "${APP_UNOPTIMIZED_BUILD}"`)
+    execSync(`cd src/app && go build -buildvcs=false -o "${APP_UNOPTIMIZED_BUILD}"`)
   } else {
-    execSync(`cd src/app && go build -ldflags="-H windowsgui -s -w" -o "${APP_UNOPTIMIZED_BUILD}"`)
+    execSync(`cd src/app && go build -buildvcs=false -ldflags="-H windowsgui -s -w" -o "${APP_UNOPTIMIZED_BUILD}"`)
   }
 
   if (DEVELOPMENT_BUILD) {

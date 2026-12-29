@@ -23,7 +23,7 @@ const { BROADCAST_EVENT: broadcastEvent } = global
 // }
 
 // FIXME Refactor Preferences handling into a singleton
-const PREFERENCES_DIR = path.join(os.homedir(), 'AppData', 'Local', 'EDData-ICARUS Terminal')
+const PREFERENCES_DIR = path.join(os.homedir(), 'AppData', 'Local', 'EDData Cockpit')
 const PREFERENCES_FILE = path.join(PREFERENCES_DIR, 'Preferences.json')
 
 const System = require('./event-handlers/system')
