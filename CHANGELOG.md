@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (1.2.1)
+- Replaced ESM-only `yargs/yargs` in `src/service/main.js` with Node.js built-in `node:util` `parseArgs`, fixing an immediate `@yao-pkg/pkg` startup crash (`MODULE_NOT_FOUND`) that caused Tauri to wait 12s and open a blank window.
+- Prevented `EDData-Cockpit Service.exe` from exiting when no local Elite Dangerous journal directory exists yet.
+
 ### Added (1.2.0)
 - Replaced the legacy Go launcher with a native **Tauri v2 (Rust)** Windows desktop shell (`src-tauri/`):
   - Native Windows WebView2 window (`1280×860`, resizable, dark theme) with **System Tray** icon and quick menu (*Show / Hide Cockpit*, *Open in Browser*, *Quit*).

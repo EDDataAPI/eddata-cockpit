@@ -1,5 +1,6 @@
 require('dotenv').config()
 
+const { parseArgs } = require('node:util')
 const os = require('os')
 const fs = require('fs')
 const path = require('path')
@@ -11,33 +12,34 @@ const httpProxy = require('http-proxy')
 const proxy = httpProxy.createProxyServer({})
 const WebSocket = require('ws')
 const { LRUCache } = require('lru-cache')
-const yargs = require('yargs/yargs')
-const { hideBin } = require('yargs/helpers')
 const packageJson = require('../../package.json')
 
-const commandLineArgs = yargs(hideBin(process.argv))
-  .help()
-  .usage('Usage: $0 --save-game-dir <directory> [--port <port>]')
-  .option('port', {
-    type: 'number',
-    alias: 'p',
-    description: 'Port to listen on (default: 3300)'
-  })
-  .option('save-game-dir', {
-    type: 'string',
-    alias: 's',
-    description: 'Elite Dangerous Save Game Directory'
-  })
-  .version(packageJson.version)
-  .alias('v', 'version')
-  .alias('h', 'help')
-  .argv
+const { values: commandLineArgs } = parseArgs({
+  args: process.argv.slice(2),
+  strict: false,
+  options: {
+    port: { type: 'string', short: 'p' },
+    'save-game-dir': { type: 'string', short: 's' },
+    dev: { type: 'boolean', default: false },
+    version: { type: 'boolean', short: 'v', default: false },
+    help: { type: 'boolean', short: 'h', default: false }
+  }
+})
+
+if (commandLineArgs.version) {
+  console.log(packageJson.version)
+  process.exit(0)
+}
+if (commandLineArgs.help) {
+  console.log('Usage: eddata-cockpit-service [--save-game-dir <directory>] [--port <port>]')
+  process.exit(0)
+}
 
 console.log(`EDData Cockpit Service ${packageJson.version}`)
 
 // Parse command line arguments
-const PORT = commandLineArgs.port || commandLineArgs.p || 3300 // Port to listen on
-const DEVELOPMENT = commandLineArgs.dev || false // Development mode
+const PORT = parseInt(commandLineArgs.port, 10) || 3300 // Port to listen on
+const DEVELOPMENT = Boolean(commandLineArgs.dev) // Development mode
 
 // Determine web directory based on whether we're running from pkg or not
 const isPkg = typeof process.pkg !== 'undefined'
@@ -48,9 +50,7 @@ const WEB_DIR = isPkg
 const LOG_DIR = getLogDir()
 
 if (!fs.existsSync(LOG_DIR)) {
-  console.error('ERROR: No save game data found in', LOG_DIR, '\n')
-  yargs.showHelp()
-  process.exit(1)
+  console.warn('WARNING: No save game data found in', LOG_DIR, '— starting in offline HUD mode')
 } else {
   console.log('Loading save game data from', LOG_DIR)
 }
