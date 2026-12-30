@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (2.2.0) — Opt-in EDDN Uploader, Colonisation Tracker & Flight Session Telemetry
+- Added opt-in **EDDN Telemetry Uploader** (`src-tauri/src/eddn.rs`) with automatic private-field sanitization and Settings toggle (`getEddnStatus` / `setEddnEnabled`) with live sent/error counters.
+- Added **Trailblazers Colonisation Shopping Tracker** (`getColonisation` / `eddataTradeBuy`) in the `EDData` tab: reads active `ColonisationConstructionDepot` journal requirements and provides 1-click supply searches for key construction materials (`Steel`, `Titanium`, `Aluminium`, `CMM Composite`, `Liquid Oxygen`, etc.).
+- Added **Flight Session & Exploration Tracker** (`getSessionStats`) in the `EDData` tab tracking jumps, light-years travelled, bodies scanned, high-value discoveries (ELW/WW/AW/Terraformable), exobiology scans, trade profit, and bounties claimed.
+- Fixed Mining Hotspots table field mapping (`results` / `hotspots` + `hotspotCount`) on `/eddata`.
+
+### Added (2.1.0) — Live EDData HUD Tab, Second-Screen QR, Window State & Codex Regions
+- Added **`EDData`** main HUD tab (`src/client/pages/eddata.js`) powered by cached Pure-Rust API proxy handlers (`eddataTradeSell`, `eddataTradeLoops`, `eddataMiningHotspots`, `eddataNearestService`):
+  - **Trade & Cargo Auto-Sell:** 1-click best-sell buttons directly from your ship's live `Cargo.json` + A↔B Trade Loop Finder + 1-click Copy System.
+  - **Mining Hotspots:** Live mineral hotspot search + best sell markets + Copy System.
+  - **Nearest Services:** All 17 station services with pad filter + Copy System.
+- Added **`Second Screen`** settings tab with live LAN URL, scannable QR code (`qrcode`), and GitHub Releases **Check for Updates** (`checkUpdate` handler).
+- Added **`tauri-plugin-window-state`** to persist desktop window position and size across restarts.
+- Added offline Galactic Codex Region lookup (`src-tauri/src/regions.rs`) exposed on `getSystem` (`region`).
+- Cleaned up remaining legacy branding strings in `settings.js`.
+
 ### Fixed (2.0.1)
 - Fixed clean-URL `.html` static file resolution in `src-tauri/src/server.rs` (mapping `/nav/map` → `client/nav/map.html`, `/ship/status` → `client/ship/status.html`, etc.) to prevent Next.js client-side hydration exceptions on route redirect.
 - Fixed `TypeError: Cannot read properties of undefined (reading 'then')` in `src/client/lib/window.js` and `src/client/components/header.js` by making `isWindowFullScreen()` and `isWindowPinned()` async Promises and bridging native fullscreen/pin/browser actions to Tauri v2 (`window.__TAURI_INTERNALS__`).

@@ -1,5 +1,6 @@
 use crate::api::{distance_3d, GalaxyClient};
 use crate::data::StaticData;
+use crate::eddn::EddnSender;
 use crate::journal::JournalStore;
 use crate::speech::{read_preferences, write_preferences, SpeechEngine};
 use regex::Regex;
@@ -16,6 +17,7 @@ pub struct AppState {
     pub data: Arc<StaticData>,
     pub galaxy: GalaxyClient,
     pub speech: SpeechEngine,
+    pub eddn: EddnSender,
     pub last_known_ship: Mutex<Option<Value>>,
 }
 
@@ -140,6 +142,25 @@ pub async fn dispatch_ws_request(state: &AppState, name: &str, payload: &Value) 
             Value::Null
         }
         "toggleSwitch" => json!(false),
+        "eddataTradeSell" => handle_eddata_trade_sell(state, payload).await,
+        "eddataTradeBuy" => handle_eddata_trade_buy(state, payload).await,
+        "eddataTradeLoops" => handle_eddata_trade_loops(state, payload).await,
+        "eddataMiningHotspots" => handle_eddata_mining_hotspots(state, payload).await,
+        "eddataNearestService" => handle_eddata_nearest_service(state, payload).await,
+        "getSessionStats" => handle_get_session_stats(state),
+        "getColonisation" => handle_get_colonisation(state),
+        "getEddnStatus" => state.eddn.status(),
+        "setEddnEnabled" => {
+            let enabled = payload.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+            state.eddn.set_enabled(enabled);
+            let mut prefs = read_preferences();
+            if let Some(m) = prefs.as_object_mut() {
+                m.insert("eddnEnabled".into(), json!(enabled));
+            }
+            write_preferences(&prefs);
+            state.eddn.status()
+        }
+        "checkUpdate" => state.galaxy.fetch_latest_release().await,
         _ => Value::Null,
     }
 }
@@ -344,9 +365,246 @@ async fn handle_get_system(state: &AppState, payload: &Value) -> Value {
         }
         obj.insert("scanPercentComplete".into(), json!(scan_percent));
         obj.insert("_cacheTimestamp".into(), json!(chrono::Utc::now().to_rfc3339()));
+        if let Some(pos) = obj.get("position").and_then(|p| p.as_array()) {
+            if pos.len() >= 3 {
+                if let (Some(x), Some(y), Some(z)) = (pos[0].as_f64(), pos[1].as_f64(), pos[2].as_f64()) {
+                    obj.insert("region".into(), json!(crate::regions::find_galactic_region(x, y, z)));
+                }
+            }
+        }
     }
 
     sys
+}
+
+fn resolve_query_system(state: &AppState, payload: &Value) -> String {
+    payload
+        .get("system")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            get_current_location(state)
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| s != UNKNOWN)
+        })
+        .unwrap_or_else(|| "Sol".to_string())
+}
+
+async fn handle_eddata_trade_sell(state: &AppState, payload: &Value) -> Value {
+    let sys = resolve_query_system(state, payload);
+    let commodity = payload
+        .get("commodity")
+        .and_then(|v| v.as_str())
+        .unwrap_or("platinum")
+        .trim()
+        .to_lowercase();
+    let max_dist = payload.get("maxDistance").and_then(|v| v.as_u64()).unwrap_or(100);
+    let pad = payload.get("minLandingPadSize").and_then(|v| v.as_u64()).unwrap_or(1);
+    let carriers = payload.get("fleetCarriers").and_then(|v| v.as_bool()).unwrap_or(false);
+    let path = format!(
+        "/v2/system/name/{}/commodity/name/{}/nearby/imports?maxDistance={}&minLandingPadSize={}&fleetCarriers={}",
+        urlencoding::encode(&sys),
+        urlencoding::encode(&commodity),
+        max_dist,
+        pad,
+        carriers
+    );
+    let results = state.galaxy.fetch_eddata_api(&path).await;
+    json!({ "system": sys, "commodity": commodity, "results": results })
+}
+
+async fn handle_eddata_trade_loops(state: &AppState, payload: &Value) -> Value {
+    let sys = resolve_query_system(state, payload);
+    let max_dist = payload.get("maxDistance").and_then(|v| v.as_u64()).unwrap_or(150);
+    let max_hop = payload.get("maxHopDistance").and_then(|v| v.as_u64()).unwrap_or(40);
+    let pad = payload.get("minLandingPadSize").and_then(|v| v.as_u64()).unwrap_or(3);
+    let carriers = payload.get("fleetCarriers").and_then(|v| v.as_bool()).unwrap_or(false);
+    let path = format!(
+        "/v2/trade/loops?systemName={}&maxDistance={}&maxHopDistance={}&minLandingPadSize={}&fleetCarriers={}&limit=15",
+        urlencoding::encode(&sys),
+        max_dist,
+        max_hop,
+        pad,
+        carriers
+    );
+    let results = state.galaxy.fetch_eddata_api(&path).await;
+    json!({ "system": sys, "results": results })
+}
+
+async fn handle_eddata_mining_hotspots(state: &AppState, payload: &Value) -> Value {
+    let sys = resolve_query_system(state, payload);
+    let commodity = payload
+        .get("commodity")
+        .and_then(|v| v.as_str())
+        .unwrap_or("platinum")
+        .trim()
+        .to_lowercase();
+    let max_dist = payload.get("maxDistance").and_then(|v| v.as_u64()).unwrap_or(100);
+    let max_sell = payload.get("maxSellDistance").and_then(|v| v.as_u64()).unwrap_or(150);
+    let ring_class = payload.get("ringClass").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let mut path = format!(
+        "/v2/mining/hotspots?systemName={}&commodity={}&maxDistance={}&maxSellDistance={}&limit=20",
+        urlencoding::encode(&sys),
+        urlencoding::encode(&commodity),
+        max_dist,
+        max_sell
+    );
+    if !ring_class.is_empty() {
+        path.push_str(&format!("&ringClass={}", urlencoding::encode(ring_class)));
+    }
+    let results = state.galaxy.fetch_eddata_api(&path).await;
+    json!({ "system": sys, "commodity": commodity, "results": results })
+}
+
+async fn handle_eddata_trade_buy(state: &AppState, payload: &Value) -> Value {
+    let sys = resolve_query_system(state, payload);
+    let commodity = payload
+        .get("commodity")
+        .and_then(|v| v.as_str())
+        .unwrap_or("steel")
+        .trim()
+        .to_lowercase();
+    let max_dist = payload.get("maxDistance").and_then(|v| v.as_u64()).unwrap_or(150);
+    let pad = payload.get("minLandingPadSize").and_then(|v| v.as_u64()).unwrap_or(3);
+    let carriers = payload.get("fleetCarriers").and_then(|v| v.as_bool()).unwrap_or(false);
+    let path = format!(
+        "/v2/system/name/{}/commodity/name/{}/nearby/exports?maxDistance={}&minLandingPadSize={}&fleetCarriers={}&minVolume=100",
+        urlencoding::encode(&sys),
+        urlencoding::encode(&commodity),
+        max_dist,
+        pad,
+        carriers
+    );
+    let results = state.galaxy.fetch_eddata_api(&path).await;
+    json!({ "system": sys, "commodity": commodity, "results": results })
+}
+
+fn handle_get_session_stats(state: &AppState) -> Value {
+    let events = state.journal.all_events();
+    let mut jumps: u64 = 0;
+    let mut distance_ly: f64 = 0.0;
+    let mut bodies_scanned: u64 = 0;
+    let mut high_value_bodies: Vec<Value> = Vec::new();
+    let mut exobiology_scans: u64 = 0;
+    let mut trade_profit: i64 = 0;
+    let mut bounties: i64 = 0;
+
+    // Count events from the latest Fileheader (current game session)
+    let start_idx = events
+        .iter()
+        .rposition(|e| e.get("event").and_then(|v| v.as_str()) == Some("Fileheader"))
+        .unwrap_or(0);
+
+    for ev in &events[start_idx..] {
+        match ev.get("event").and_then(|v| v.as_str()).unwrap_or("") {
+            "FSDJump" => {
+                jumps += 1;
+                distance_ly += ev.get("JumpDist").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            }
+            "Scan" => {
+                bodies_scanned += 1;
+                let pc = ev.get("PlanetClass").and_then(|v| v.as_str()).unwrap_or("");
+                let tf = ev.get("TerraformState").and_then(|v| v.as_str()).unwrap_or("");
+                if matches!(pc, "Earthlike body" | "Water world" | "Ammonia world") || tf == "Terraformable" {
+                    high_value_bodies.push(json!({
+                        "bodyName": ev.get("BodyName").and_then(|v| v.as_str()).unwrap_or("Unknown"),
+                        "planetClass": pc,
+                        "terraformable": tf == "Terraformable"
+                    }));
+                }
+            }
+            "ScanOrganic" => {
+                if ev.get("ScanType").and_then(|v| v.as_str()) == Some("Analyse") {
+                    exobiology_scans += 1;
+                }
+            }
+            "MarketSell" => {
+                let total = ev.get("TotalSale").and_then(|v| v.as_i64()).unwrap_or(0);
+                let avg = ev.get("AvgPricePaid").and_then(|v| v.as_i64()).unwrap_or(0);
+                let count = ev.get("Count").and_then(|v| v.as_i64()).unwrap_or(0);
+                trade_profit += total - (avg * count);
+            }
+            "RedeemVoucher" => {
+                bounties += ev.get("Amount").and_then(|v| v.as_i64()).unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+
+    json!({
+        "jumps": jumps,
+        "distanceLy": (distance_ly * 100.0).round() / 100.0,
+        "bodiesScanned": bodies_scanned,
+        "highValueBodies": high_value_bodies,
+        "exobiologyScans": exobiology_scans,
+        "tradeProfit": trade_profit,
+        "bountiesClaimed": bounties
+    })
+}
+
+fn handle_get_colonisation(state: &AppState) -> Value {
+    let depot = state.journal.latest_event("ColonisationConstructionDepot");
+    let resources: Vec<Value> = depot
+        .as_ref()
+        .and_then(|d| d.get("ResourcesRequired").and_then(|v| v.as_array()))
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|r| {
+                    let req = r.get("RequiredAmount").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let prov = r.get("ProvidedAmount").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let remaining = (req - prov).max(0);
+                    if remaining == 0 {
+                        return None;
+                    }
+                    let raw = r.get("Name").and_then(|v| v.as_str()).unwrap_or("");
+                    let slug = raw
+                        .trim_start_matches('$')
+                        .trim_end_matches("_name;")
+                        .to_lowercase();
+                    let label = r
+                        .get("Name_Localised")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&slug)
+                        .to_string();
+                    Some(json!({
+                        "slug": slug,
+                        "name": label,
+                        "required": req,
+                        "provided": prov,
+                        "remaining": remaining
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    json!({
+        "active": depot.is_some(),
+        "progress": depot.as_ref().and_then(|d| d.get("ConstructionProgress").and_then(|v| v.as_f64())),
+        "complete": depot.as_ref().and_then(|d| d.get("ConstructionComplete").and_then(|v| v.as_bool())).unwrap_or(false),
+        "resources": resources
+    })
+}
+
+async fn handle_eddata_nearest_service(state: &AppState, payload: &Value) -> Value {
+    let sys = resolve_query_system(state, payload);
+    let service = payload
+        .get("service")
+        .and_then(|v| v.as_str())
+        .unwrap_or("material-trader")
+        .trim();
+    let pad = payload.get("minLandingPadSize").and_then(|v| v.as_u64()).unwrap_or(1);
+    let path = format!(
+        "/v2/system/name/{}/nearest/{}?minLandingPadSize={}",
+        urlencoding::encode(&sys),
+        urlencoding::encode(service),
+        pad
+    );
+    let results = state.galaxy.fetch_eddata_api(&path).await;
+    json!({ "system": sys, "service": service, "results": results })
 }
 
 async fn handle_get_cmdr_status(state: &AppState) -> Value {

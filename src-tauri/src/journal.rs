@@ -87,6 +87,10 @@ impl JournalStore {
         })
     }
 
+    pub fn all_events(&self) -> Vec<Value> {
+        self.events.read().unwrap().clone()
+    }
+
     pub fn broadcast(&self, name: &str, message: Value) {
         let _ = self.broadcaster.send(BroadcastMessage {
             name: name.to_string(),

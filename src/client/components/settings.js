@@ -1,6 +1,8 @@
 import { useState, useEffect, Fragment } from 'react'
+import QRCode from 'qrcode'
 import { sendEvent, eventListener } from 'lib/socket'
 import { SettingsNavItems } from 'lib/navigation-items'
+import { openReleaseNotes } from 'lib/window'
 import packageJson from '../../../package.json'
 
 function Settings ({ visible, toggleVisible = () => {}, defaultActiveSettingsPanel = 'Theme' }) {
@@ -27,6 +29,7 @@ function Settings ({ visible, toggleVisible = () => {}, defaultActiveSettingsPan
         </div>
         {activeSettingsPanel === 'Theme' && <ThemeSettings visible={visible} />}
         {activeSettingsPanel === 'Sounds' && <SoundSettings visible={visible} />}
+        {activeSettingsPanel === 'Second Screen' && <SecondScreenSettings visible={visible} />}
         <div className='modal-dialog__footer'>
           <hr style={{ margin: '1rem 0 .5rem 0' }} />
           <button className='float-right' onClick={toggleVisible}>
@@ -58,7 +61,7 @@ function SoundSettings ({ visible }) {
     <div className='modal-dialog__panel modal-dialog__panel--with-navigation scrollable'>
       <h3 className='text-primary'>Sounds</h3>
       <p>
-        EDData-ICARUS Terminal includes a voice assistant that can give confirmation of
+        EDData Cockpit includes a native Windows voice assistant that can give confirmation of
         commands and relay information about your ship and your surroundings.
       </p>
       <p className='text-danger'>
@@ -92,7 +95,7 @@ function SoundSettings ({ visible }) {
         The current implementation is only intended for debugging / testing.
       </p>
       <p>
-        Audio will be played through the computer EDData-ICARUS Terminal is running on.
+        Audio will be played through the computer EDData Cockpit is running on.
       </p>
       <p>
         This setting uses your computers native Text To Speech capabilities.
@@ -100,6 +103,117 @@ function SoundSettings ({ visible }) {
       <p>
         Third party / commercial voices can provide improved voice audio quality.
       </p>
+    </div>
+  )
+}
+
+function SecondScreenSettings ({ visible }) {
+  const [hostInfo, setHostInfo] = useState(null)
+  const [qrDataUrl, setQrDataUrl] = useState('')
+  const [updateInfo, setUpdateInfo] = useState(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [eddnStatus, setEddnStatus] = useState({ enabled: false, sentCount: 0, errorCount: 0 })
+
+  useEffect(() => {
+    if (!visible) return
+    sendEvent('getEddnStatus').then(st => { if (st) setEddnStatus(st) }).catch(() => {})
+    sendEvent('hostInfo').then(info => {
+      setHostInfo(info)
+      if (info?.urls?.[0]) {
+        QRCode.toDataURL(info.urls[0], {
+          width: 180,
+          margin: 2,
+          color: { dark: '#ff7100', light: '#0a0a0c' }
+        }).then(setQrDataUrl).catch(() => {})
+      }
+    }).catch(() => {})
+  }, [visible])
+
+  const lanUrl = hostInfo?.urls?.[0] || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3300')
+
+  const handleCopy = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(lanUrl).then(() => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1800)
+      }).catch(() => {})
+    }
+  }
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true)
+    try {
+      const res = await sendEvent('checkUpdate')
+      setUpdateInfo(res)
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
+  return (
+    <div className='modal-dialog__panel modal-dialog__panel--with-navigation scrollable'>
+      <h3 className='text-primary'>Second Screen &amp; Tablet</h3>
+      <p>
+        Open EDData Cockpit on any tablet, phone, or second monitor on your local network by
+        scanning the QR code or opening the LAN URL below.
+      </p>
+      <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', margin: '1rem 0' }}>
+        {qrDataUrl && (
+          <img
+            src={qrDataUrl}
+            alt='Second Screen QR Code'
+            style={{ width: 160, height: 160, border: '1px solid var(--color-primary)', borderRadius: 4 }}
+          />
+        )}
+        <div>
+          <p className='text-info' style={{ fontSize: '1.2rem', margin: '0 0 0.5rem 0' }}>
+            {lanUrl}
+          </p>
+          <button onClick={handleCopy} style={{ marginRight: '0.5rem' }}>
+            {copied ? 'Copied!' : 'Copy LAN URL'}
+          </button>
+        </div>
+      </div>
+      <hr />
+      <h4 className='text-primary'>EDDN Live Telemetry Uploader (Opt-in)</h4>
+      <p>
+        Optionally send sanitized <code>FSDJump</code>, <code>Location</code>, <code>Docked</code>, and <code>SAASignalsFound</code> events
+        directly to EDDN (feeding EDData.app &amp; the Elite Dangerous community).
+      </p>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+        <input
+          type='checkbox'
+          checked={Boolean(eddnStatus?.enabled)}
+          onChange={async (e) => {
+            const next = await sendEvent('setEddnEnabled', { enabled: e.target.checked })
+            if (next) setEddnStatus(next)
+          }}
+        />
+        <span>Enable EDDN Uploader ({eddnStatus?.enabled ? 'Active' : 'Off'})</span>
+      </label>
+      <p className='text-muted' style={{ marginTop: '0.4rem' }}>
+        Sent this session: <strong>{eddnStatus?.sentCount ?? 0}</strong> • Errors: <strong>{eddnStatus?.errorCount ?? 0}</strong>
+        {eddnStatus?.lastEvent ? ` • Last: ${eddnStatus.lastEvent}` : ''}
+      </p>
+      <hr />
+      <h4 className='text-primary'>Application Version &amp; Updates</h4>
+      <p>
+        Installed version: <strong className='text-info'>v{packageJson.version}</strong> (Pure-Rust Tauri v2)
+      </p>
+      <button onClick={handleCheckUpdate} disabled={checkingUpdate} style={{ marginRight: '0.5rem' }}>
+        {checkingUpdate ? 'Checking…' : 'Check for Updates'}
+      </button>
+      <button onClick={() => openReleaseNotes()}>
+        GitHub Releases
+      </button>
+      {updateInfo && (
+        <p className={updateInfo.updateAvailable ? 'text-secondary' : 'text-muted'} style={{ marginTop: '0.75rem' }}>
+          {updateInfo.updateAvailable
+            ? `Update available: v${updateInfo.latestVersion} — click GitHub Releases to download.`
+            : `You are running the latest version (v${updateInfo.currentVersion}).`}
+        </p>
+      )}
     </div>
   )
 }

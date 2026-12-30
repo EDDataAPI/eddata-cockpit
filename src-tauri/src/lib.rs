@@ -2,16 +2,19 @@
 
 mod api;
 mod data;
+mod eddn;
 mod handlers;
 mod journal;
+mod regions;
 mod server;
 mod speech;
 
 use api::GalaxyClient;
 use data::{resolve_client_dir, resolve_data_dir, StaticData};
+use eddn::EddnSender;
 use handlers::AppState;
 use journal::{resolve_elite_log_dir, BroadcastMessage, JournalStore};
-use speech::SpeechEngine;
+use speech::{read_preferences, SpeechEngine};
 use std::net::TcpListener;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -92,6 +95,7 @@ pub fn run() {
     let port = pick_available_port(3300);
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(RuntimeState { port })
         .invoke_handler(tauri::generate_handler![
             get_service_url,
@@ -110,6 +114,11 @@ pub fn run() {
             let static_data = Arc::new(StaticData::load(&data_dir));
             let galaxy = GalaxyClient::new();
             let speech = SpeechEngine::new();
+            let eddn_enabled = read_preferences()
+                .get("eddnEnabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let eddn = EddnSender::new(eddn_enabled);
 
             let state = Arc::new(AppState {
                 port,
@@ -118,6 +127,7 @@ pub fn run() {
                 data: static_data,
                 galaxy,
                 speech: speech.clone(),
+                eddn: eddn.clone(),
                 last_known_ship: Mutex::new(None),
             });
 
@@ -131,10 +141,24 @@ pub fn run() {
             let loader_state = Arc::clone(&state);
             std::thread::spawn(move || {
                 loader_state.journal.initial_load(7);
+                if let Some(cmdr) = loader_state
+                    .journal
+                    .latest_event("Commander")
+                    .and_then(|e| e.get("Name").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                {
+                    let fh = loader_state.journal.latest_event("Fileheader");
+                    let gv = fh.as_ref().and_then(|e| e.get("gameversion").and_then(|v| v.as_str()));
+                    let gb = fh.as_ref().and_then(|e| e.get("build").and_then(|v| v.as_str()));
+                    loader_state.eddn.update_header_context(Some(&cmdr), gv, gb);
+                }
                 let speech_for_log = loader_state.speech.clone();
+                let eddn_for_log = loader_state.eddn.clone();
                 let state_for_json = Arc::clone(&loader_state);
                 loader_state.journal.start_watcher(
-                    Arc::new(move |ev| speech_for_log.handle_log_event(ev)),
+                    Arc::new(move |ev| {
+                        speech_for_log.handle_log_event(ev);
+                        eddn_for_log.submit_journal_event(ev);
+                    }),
                     Arc::new(move |stem| {
                         if stem == "Status" {
                             if let Some(status) = state_for_json.journal.get_json("Status") {

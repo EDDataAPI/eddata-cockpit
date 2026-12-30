@@ -50,7 +50,7 @@ async function openTerminalInBrowser () {
 }
 
 function appVersion () {
-  return '2.0.1'
+  return '2.2.0'
 }
 
 function newWindow () {

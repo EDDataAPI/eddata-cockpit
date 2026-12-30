@@ -113,6 +113,10 @@ function SettingsNavItems (activePanel) {
     {
       name: 'Sounds',
       icon: 'sound'
+    },
+    {
+      name: 'Second Screen',
+      icon: 'signal'
     }
   ]
   navigationItems.forEach(item => {

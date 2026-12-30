@@ -27,13 +27,14 @@ const MEGASHIPS: &[&str] = &["Mega ship", "MegaShip", "StrongholdCarrier"];
 pub struct GalaxyClient {
     http: Client,
     pub systems_cache: Cache<String, Value>,
+    pub api_cache: Cache<String, Value>,
 }
 
 impl GalaxyClient {
     pub fn new() -> Self {
         let http = Client::builder()
             .timeout(Duration::from_secs(10))
-            .user_agent("EDData-Cockpit/2.0.0")
+            .user_agent(concat!("EDData-Cockpit/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_else(|_| Client::new());
 
@@ -42,10 +43,70 @@ impl GalaxyClient {
             .time_to_live(Duration::from_secs(30 * 60))
             .build();
 
+        let api_cache = Cache::builder()
+            .max_capacity(200)
+            .time_to_live(Duration::from_secs(60))
+            .build();
+
         Self {
             http,
             systems_cache,
+            api_cache,
         }
+    }
+
+    pub async fn fetch_eddata_api(&self, path_and_query: &str) -> Value {
+        let key = path_and_query.to_string();
+        if let Some(cached) = self.api_cache.get(&key).await {
+            return cached;
+        }
+        let url = format!("{}{}", EDDATA_API_BASE, path_and_query);
+        match self.fetch_json(&url).await {
+            Some(v) => {
+                self.api_cache.insert(key, v.clone()).await;
+                v
+            }
+            None => Value::Null,
+        }
+    }
+
+    pub async fn fetch_latest_release(&self) -> Value {
+        let key = "github:latest_release".to_string();
+        if let Some(cached) = self.api_cache.get(&key).await {
+            return cached;
+        }
+        let url = "https://api.github.com/repos/EDDataAPI/eddata-cockpit/releases/latest";
+        let current = env!("CARGO_PKG_VERSION");
+        let resp = match self.fetch_json(url).await {
+            Some(rel) => {
+                let tag = rel
+                    .get("tag_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim_start_matches('v')
+                    .to_string();
+                let html_url = rel
+                    .get("html_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("https://github.com/EDDataAPI/eddata-cockpit/releases")
+                    .to_string();
+                let update_available = !tag.is_empty() && tag != current;
+                json!({
+                    "currentVersion": current,
+                    "latestVersion": if tag.is_empty() { current.to_string() } else { tag },
+                    "updateAvailable": update_available,
+                    "releaseUrl": html_url
+                })
+            }
+            None => json!({
+                "currentVersion": current,
+                "latestVersion": current,
+                "updateAvailable": false,
+                "releaseUrl": "https://github.com/EDDataAPI/eddata-cockpit/releases"
+            }),
+        };
+        self.api_cache.insert(key, resp.clone()).await;
+        resp
     }
 
     async fn fetch_json(&self, url: &str) -> Option<Value> {
@@ -185,6 +246,8 @@ impl GalaxyClient {
             "state": info.and_then(|i| i.get("factionState").cloned()).unwrap_or_else(|| json!("Unknown")),
             "powerplayState": eddata_sys.as_ref().and_then(|s| s.get("powerplayState").cloned()).unwrap_or(Value::Null),
             "controllingPower": eddata_sys.as_ref().and_then(|s| s.get("controllingPower").cloned()).unwrap_or(Value::Null),
+            "powers": eddata_sys.as_ref().and_then(|s| s.get("powers").cloned()).unwrap_or(Value::Null),
+            "powerplayUpdatedAt": eddata_sys.as_ref().and_then(|s| s.get("powerplayUpdatedAt").cloned()).unwrap_or(Value::Null),
             "economy": {
                 "primary": info.and_then(|i| i.get("economy").cloned()).unwrap_or_else(|| json!("Unknown")),
                 "secondary": info.and_then(|i| i.get("secondEconomy").cloned()).unwrap_or_else(|| json!("Unknown")),

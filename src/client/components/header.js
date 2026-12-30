@@ -23,6 +23,11 @@ const NAV_BUTTONS = [
     path: '/eng'
   },
   {
+    name: 'EDData',
+    abbr: 'Live',
+    path: '/eddata'
+  },
+  {
     name: 'Log',
     abbr: 'Log',
     path: '/log'
