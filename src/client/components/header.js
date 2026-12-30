@@ -110,8 +110,13 @@ export default function Header ({ connected, active }) {
   return (
     <header>
       <hr className='small' />
-      <h1 className='text-info' style={{ padding: '.6rem 0 .25rem 3.75rem' }}>
-        <i className='icon icarus-terminal-logo' style={{ position: 'absolute', fontSize: '3rem', left: 0 }} />EDDATA <span className='hidden-small'>Cockpit</span>
+      <h1 className='text-info' style={{ padding: '.6rem 0 .25rem 3.5rem', display: 'flex', alignItems: 'center' }}>
+        <img
+          src='/logo.png'
+          alt='EDData Cockpit'
+          style={{ position: 'absolute', left: '0.25rem', top: '0.45rem', width: '2.7rem', height: '2.7rem', borderRadius: '4px' }}
+        />
+        EDDATA <span className='hidden-small' style={{ marginLeft: '0.4rem' }}>Cockpit</span>
       </h1>
       <div style={{ position: 'absolute', top: '1rem', right: '.5rem' }}>
         <p

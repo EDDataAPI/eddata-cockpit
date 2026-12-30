@@ -1,6 +1,6 @@
 {
   "name": "eddata-cockpit",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "EDData Cockpit - Pure-Rust Elite Dangerous Companion App & Second-Screen HUD",
   "scripts": {
     "build": "npm run build:client && npm run build:tauri",

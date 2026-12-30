@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (2.2.1) — Hierarchical System Map Orbits & Official Header Logo
+- Upgraded `build_system_map()` in `src-tauri/src/api.rs` to lay out moons and orbital stations **vertically underneath their parent planets** (using EDSM `parents` & `body.id`) and attach surface bases (`_planetaryBases`), fixing the flat single-row system map and making planets/labels crisp and readable.
+- Replaced the legacy header wing glyph in `src/client/components/header.js` with the official **EDData Cockpit** logo (`/logo.png`).
+
 ### Added (2.2.0) — Opt-in EDDN Uploader, Colonisation Tracker & Flight Session Telemetry
 - Added opt-in **EDDN Telemetry Uploader** (`src-tauri/src/eddn.rs`) with automatic private-field sanitization and Settings toggle (`getEddnStatus` / `setEddnEnabled`) with live sent/error counters.
 - Added **Trailblazers Colonisation Shopping Tracker** (`getColonisation` / `eddataTradeBuy`) in the `EDData` tab: reads active `ColonisationConstructionDepot` journal requirements and provides 1-click supply searches for key construction materials (`Steel`, `Titanium`, `Aluminium`, `CMM Composite`, `Liquid Oxygen`, etc.).

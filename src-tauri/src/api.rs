@@ -297,7 +297,7 @@ fn build_system_map(
     Vec<Value>,
 ) {
     let mut stars: Vec<Value> = Vec::new();
-    let mut planets: Vec<Value> = Vec::new();
+    let mut raw_planets: Vec<Value> = Vec::new();
 
     for b in bodies {
         let mut obj = b.clone();
@@ -312,6 +312,7 @@ fn build_system_map(
             m.insert("label".to_string(), json!(label));
             m.insert("_type".to_string(), json!(btype));
             m.insert("_children".to_string(), json!([]));
+            m.insert("_planetaryBases".to_string(), json!([]));
             let r = m
                 .get("radius")
                 .and_then(|v| v.as_f64())
@@ -322,31 +323,135 @@ fn build_system_map(
         if btype == "Star" {
             stars.push(obj);
         } else {
-            planets.push(obj);
+            raw_planets.push(obj);
         }
     }
 
-    // Attach planets to the primary star (or Additional Objects) with clean horizontal spacing
-    let mut x_cursor = 2000.0;
-    let mut plotted_planets = Vec::with_capacity(planets.len());
-    for mut p in planets {
+    // Group planetary surface bases by parent bodyId
+    let mut bases_by_body: std::collections::HashMap<i64, Vec<Value>> = std::collections::HashMap::new();
+    let mut orbital_by_body: std::collections::HashMap<i64, Vec<Value>> = std::collections::HashMap::new();
+    for st in stations {
+        let st_type = st.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let body_id = st.get("body").and_then(|b| b.get("id")).and_then(|v| v.as_i64());
+        if let Some(bid) = body_id {
+            if SURFACE_PORTS.contains(&st_type) || PLANETARY_OUTPOSTS.contains(&st_type) || SETTLEMENTS.contains(&st_type) {
+                bases_by_body.entry(bid).or_default().push(st.clone());
+            } else if SPACE_STATIONS.contains(&st_type) {
+                let mut st_obj = st.clone();
+                if let Some(m) = st_obj.as_object_mut() {
+                    m.insert("_type".to_string(), json!("Station"));
+                    m.insert("label".to_string(), json!(st.get("name").and_then(|v| v.as_str()).unwrap_or("Station")));
+                    m.insert("_r".to_string(), json!(750.0));
+                }
+                orbital_by_body.entry(bid).or_default().push(st_obj);
+            }
+        }
+    }
+
+    // Separate top-level planets (orbiting a Star or Null) from moons (parent is a Planet)
+    let mut top_planets: Vec<Value> = Vec::new();
+    let mut moons_by_planet: std::collections::HashMap<i64, Vec<Value>> = std::collections::HashMap::new();
+
+    for mut p in raw_planets {
+        let body_id = p.get("bodyId").and_then(|v| v.as_i64()).unwrap_or(-1);
+        if let Some(bases) = bases_by_body.remove(&body_id) {
+            if let Some(m) = p.as_object_mut() {
+                m.insert("_planetaryBases".to_string(), json!(bases));
+            }
+        }
+        let parent_planet_id = p
+            .get("parents")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|first| first.get("Planet"))
+            .and_then(|v| v.as_i64());
+
+        if let Some(pid) = parent_planet_id {
+            moons_by_planet.entry(pid).or_default().push(p);
+        } else {
+            top_planets.push(p);
+        }
+    }
+
+    // Lay out top-level planets horizontally and their moons/orbital stations vertically beneath them
+    let mut x_cursor = 2200.0;
+    let mut max_y = 0.0_f64;
+    let mut max_in_orbit: usize = 0;
+    let mut all_plotted_planets: Vec<Value> = Vec::new();
+    let mut plotted_top_planets: Vec<Value> = Vec::with_capacity(top_planets.len());
+
+    for mut p in top_planets {
+        let body_id = p.get("bodyId").and_then(|v| v.as_i64()).unwrap_or(-1);
+        let r = p.get("_r").and_then(|v| v.as_f64()).unwrap_or(1000.0);
+        let has_rings = p.get("rings").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+        let half_w = if has_rings { r * 1.9 } else { r };
+        let px = x_cursor + half_w;
+
+        let mut children: Vec<Value> = Vec::new();
+        let mut y_cursor = r + 2400.0;
+
+        if let Some(orbs) = orbital_by_body.remove(&body_id) {
+            for mut orb in orbs {
+                if let Some(m) = orb.as_object_mut() {
+                    m.insert("_x".to_string(), json!(px));
+                    m.insert("_y".to_string(), json!(y_cursor));
+                    m.insert("orbitsStar".to_string(), json!(false));
+                }
+                y_cursor += 2000.0;
+                children.push(orb);
+            }
+        }
+
+        if let Some(moons) = moons_by_planet.remove(&body_id) {
+            for mut moon in moons {
+                let mr = moon.get("_r").and_then(|v| v.as_f64()).unwrap_or(800.0).min(1100.0);
+                if let Some(m) = moon.as_object_mut() {
+                    m.insert("_r".to_string(), json!(mr));
+                    m.insert("_x".to_string(), json!(px));
+                    m.insert("_y".to_string(), json!(y_cursor));
+                    m.insert("orbitsStar".to_string(), json!(false));
+                }
+                y_cursor += mr * 2.0 + 1400.0;
+                all_plotted_planets.push(moon.clone());
+                children.push(moon);
+            }
+        }
+
+        if y_cursor > max_y {
+            max_y = y_cursor;
+        }
+        if children.len() > max_in_orbit {
+            max_in_orbit = children.len();
+        }
+
         if let Some(m) = p.as_object_mut() {
-            let r = m.get("_r").and_then(|v| v.as_f64()).unwrap_or(1000.0);
-            m.insert("_x".to_string(), json!(x_cursor + r));
+            m.insert("_x".to_string(), json!(px));
             m.insert("_y".to_string(), json!(0.0));
             m.insert("orbitsStar".to_string(), json!(true));
-            x_cursor += r * 2.0 + 1800.0;
+            m.insert("_children".to_string(), json!(children));
         }
-        plotted_planets.push(p);
+
+        // Extra horizontal clearance if planet has moons with right-side labels
+        let extra_gap = if max_in_orbit > 0 { 3200.0 } else { 2200.0 };
+        x_cursor = px + half_w + extra_gap;
+        all_plotted_planets.push(p.clone());
+        plotted_top_planets.push(p);
     }
 
-    let view_width = (x_cursor + 2000.0).max(20000.0);
+    let view_width = (x_cursor + 2000.0).max(24000.0);
+    let view_height = (max_y + 5000.0).max(8000.0);
+    let planet_count = plotted_top_planets.len();
+
     if let Some(first_star) = stars.first_mut().and_then(|s| s.as_object_mut()) {
-        first_star.insert("_children".to_string(), json!(plotted_planets));
-        first_star.insert("_viewBox".to_string(), json!([0, -4000, view_width, 8000]));
+        first_star.insert("_children".to_string(), json!(plotted_top_planets));
+        first_star.insert("numberOfPlanets".to_string(), json!(planet_count));
+        first_star.insert("_maxObjectsInOrbit".to_string(), json!(max_in_orbit));
+        first_star.insert("_viewBox".to_string(), json!([0, -4000, view_width, view_height]));
     }
     for star in stars.iter_mut().skip(1) {
         if let Some(m) = star.as_object_mut() {
+            m.insert("numberOfPlanets".to_string(), json!(0));
+            m.insert("_maxObjectsInOrbit".to_string(), json!(0));
             m.insert("_viewBox".to_string(), json!([0, -4000, view_width, 8000]));
         }
     }
@@ -360,6 +465,7 @@ fn build_system_map(
         "type": "Null",
         "_type": "Null",
         "_children": [],
+        "_maxObjectsInOrbit": 0,
         "_viewBox": [0, -4000, view_width, 8000]
     }));
 
@@ -385,7 +491,7 @@ fn build_system_map(
     let mut all_objs = bodies.to_vec();
     all_objs.extend(stations.iter().cloned());
 
-    (stars, plotted_planets, space_st, ports, outposts, settlements, megaships, all_objs)
+    (stars, all_plotted_planets, space_st, ports, outposts, settlements, megaships, all_objs)
 }
 
 pub fn distance_3d(a: Option<&Value>, b: Option<&Value>) -> Option<f64> {
