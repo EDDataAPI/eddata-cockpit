@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Fixed `checkUpdate` in `src-tauri/src/api.rs` to compare semantic versions (`latest > current`) instead of `tag != current`, preventing older GitHub releases from being shown as updates when running a newer local build.
+
 ### Fixed (2.2.1) — Hierarchical System Map Orbits & Official Header Logo
 - Upgraded `build_system_map()` in `src-tauri/src/api.rs` to lay out moons and orbital stations **vertically underneath their parent planets** (using EDSM `parents` & `body.id`) and attach surface bases (`_planetaryBases`), fixing the flat single-row system map and making planets/labels crisp and readable.
 - Replaced the legacy header wing glyph in `src/client/components/header.js` with the official **EDData Cockpit** logo (`/logo.png`).

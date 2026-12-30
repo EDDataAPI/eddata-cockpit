@@ -90,7 +90,15 @@ impl GalaxyClient {
                     .and_then(|v| v.as_str())
                     .unwrap_or("https://github.com/EDDataAPI/eddata-cockpit/releases")
                     .to_string();
-                let update_available = !tag.is_empty() && tag != current;
+                let parse_semver = |v: &str| -> (u64, u64, u64) {
+                    let mut parts = v.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+                    (
+                        parts.next().unwrap_or(0),
+                        parts.next().unwrap_or(0),
+                        parts.next().unwrap_or(0),
+                    )
+                };
+                let update_available = !tag.is_empty() && parse_semver(&tag) > parse_semver(current);
                 json!({
                     "currentVersion": current,
                     "latestVersion": if tag.is_empty() { current.to_string() } else { tag },
