@@ -173,7 +173,7 @@ impl GalaxyClient {
             .unwrap_or_else(|| "Unknown".to_string());
 
         let (stars, planets, space_st, ports, outposts, settlements, megaships, all_objs) =
-            build_system_map(&bodies, &stations);
+            build_system_map(&name, &bodies, &stations);
 
         let merged = json!({
             "name": name,
@@ -208,7 +208,19 @@ impl GalaxyClient {
     }
 }
 
+fn body_label(system_name: &str, body_name: &str) -> String {
+    let prefix = format!("{} ", system_name);
+    if body_name.len() > prefix.len()
+        && body_name[..prefix.len()].eq_ignore_ascii_case(&prefix)
+    {
+        body_name[prefix.len()..].trim().to_string()
+    } else {
+        body_name.to_string()
+    }
+}
+
 fn build_system_map(
+    system_name: &str,
     bodies: &[Value],
     stations: &[Value],
 ) -> (
@@ -227,7 +239,14 @@ fn build_system_map(
     for b in bodies {
         let mut obj = b.clone();
         let btype = obj.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let bname = obj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown")
+            .to_string();
+        let label = body_label(system_name, &bname);
         if let Some(m) = obj.as_object_mut() {
+            m.insert("label".to_string(), json!(label));
             m.insert("_type".to_string(), json!(btype));
             m.insert("_children".to_string(), json!([]));
             let r = m
@@ -273,6 +292,7 @@ fn build_system_map(
     stars.push(json!({
         "bodyId": 0,
         "name": "Additional Objects",
+        "label": "Additional Objects",
         "description": "Objects not directly orbiting a star",
         "type": "Null",
         "_type": "Null",

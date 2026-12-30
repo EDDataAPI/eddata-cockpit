@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
 import { socketOptions } from 'lib/socket'
-import { isWindowFullScreen, isWindowPinned, toggleFullScreen, togglePinWindow } from 'lib/window'
+import { isWindowsApp, isWindowFullScreen, isWindowPinned, toggleFullScreen, togglePinWindow } from 'lib/window'
 import { eliteDateTime } from 'lib/format'
 import { Settings } from 'components/settings'
 import notification from 'lib/notification'
@@ -77,14 +77,11 @@ export default function Header ({ connected, active }) {
   }
 
   useEffect(() => {
-    // edDataIcarus_* methods are not always accessible while the app is loading.
-    // This handles that by calling them when the component is mounted.
-    // It uses a global for isWindowsApp to reduce UI flicker.
-    if (typeof window !== 'undefined' && typeof window.edDataIcarus_version === 'function') {
+    if (isWindowsApp()) {
       IS_WINDOWS_APP = true
     }
-    isWindowFullScreen().then(fullScreen => setIsFullScreen(fullScreen))
-    isWindowPinned().then(pinned => setIsPinned(pinned))
+    isWindowFullScreen().then(fullScreen => setIsFullScreen(Boolean(fullScreen)))
+    isWindowPinned().then(pinned => setIsPinned(Boolean(pinned)))
   }, [])
 
   useEffect(() => {
@@ -109,7 +106,7 @@ export default function Header ({ connected, active }) {
     <header>
       <hr className='small' />
       <h1 className='text-info' style={{ padding: '.6rem 0 .25rem 3.75rem' }}>
-        <i className='icon icarus-terminal-logo' style={{ position: 'absolute', fontSize: '3rem', left: 0 }} />ICARUS <span className='hidden-small'>Terminal</span>
+        <i className='icon icarus-terminal-logo' style={{ position: 'absolute', fontSize: '3rem', left: 0 }} />EDDATA <span className='hidden-small'>Cockpit</span>
       </h1>
       <div style={{ position: 'absolute', top: '1rem', right: '.5rem' }}>
         <p

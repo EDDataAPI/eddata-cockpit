@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (2.0.1)
+- Fixed clean-URL `.html` static file resolution in `src-tauri/src/server.rs` (mapping `/nav/map` → `client/nav/map.html`, `/ship/status` → `client/ship/status.html`, etc.) to prevent Next.js client-side hydration exceptions on route redirect.
+- Fixed `TypeError: Cannot read properties of undefined (reading 'then')` in `src/client/lib/window.js` and `src/client/components/header.js` by making `isWindowFullScreen()` and `isWindowPinned()` async Promises and bridging native fullscreen/pin/browser actions to Tauri v2 (`window.__TAURI_INTERNALS__`).
+- Fixed missing `label` field on stars/planets in `src-tauri/src/api.rs` (`build_system_map`) that caused a client-side exception when rendering `/nav/map`.
+- Updated HUD header title to **EDDATA Cockpit** and removed unused `tower-http` dependency from `src-tauri/Cargo.toml`.
+
 ### Changed (2.0.0) — Pure-Rust Rewrite & Full Cleanup
 - Rewrote the entire companion backend in **100 % Pure Rust** inside `src-tauri/` using proven crates only (`tauri`, `tokio`, `axum`, `tower-http`, `notify`, `reqwest`, `moka`, `tts`, `local-ip-address`, `chrono`, `dirs`, `regex`, `urlencoding`) — completely eliminating the legacy Node.js `EDData-Cockpit Service.exe` (`@yao-pkg/pkg`) and legacy Go WebView2 launcher (`src/app/`).
 - Ported all 16 WebSocket handlers (`getCmdr`, `getCmdrStatus`, `getShipStatus`, `getSystem`, `getNavRoute`, `getMaterials`, `getInventory`, `getEngineers`, `getBlueprints`, `getLogEntries`, `getPreferences`, `setPreferences`, `getVoices`, `testVoice`, `hostInfo`, `getLoadingStatus`, `syncMessage`) plus live OS journal watching and native Windows SAPI TTS.

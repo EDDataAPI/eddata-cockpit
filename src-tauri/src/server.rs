@@ -1,6 +1,6 @@
 use crate::handlers::{dispatch_ws_request, AppState};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
+use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -8,9 +8,8 @@ use axum::Router;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use tower_http::services::{ServeDir, ServeFile};
 
 fn is_allowed_ws_origin(headers: &HeaderMap) -> bool {
     let Some(origin_val) = headers.get("origin") else {
@@ -121,19 +120,99 @@ async fn handle_ws_socket(socket: WebSocket, state: Arc<AppState>) {
     send_task.abort();
 }
 
+fn sanitize_rel_path(req_path: &str) -> Option<PathBuf> {
+    let mut clean = PathBuf::new();
+    for comp in Path::new(req_path.trim_start_matches('/')).components() {
+        match comp {
+            Component::Normal(p) => clean.push(p),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(clean)
+}
+
+fn content_type_for(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        Some("eot") => "application/vnd.ms-fontobject",
+        Some("mp3") => "audio/mpeg",
+        Some("wav") => "audio/wav",
+        Some("ogg") => "audio/ogg",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn static_file_handler(
+    AxumPath(req_path): AxumPath<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let Some(rel) = sanitize_rel_path(&req_path) else {
+        return (StatusCode::BAD_REQUEST, "Invalid path").into_response();
+    };
+
+    let direct = state.client_dir.join(&rel);
+    let html_ext = state.client_dir.join(format!("{}.html", rel.to_string_lossy()));
+    let dir_index = direct.join("index.html");
+
+    let target = if direct.is_file() {
+        Some(direct)
+    } else if html_ext.is_file() {
+        Some(html_ext)
+    } else if dir_index.is_file() {
+        Some(dir_index)
+    } else {
+        None
+    };
+
+    if let Some(file_path) = target {
+        if let Ok(bytes) = tokio::fs::read(&file_path).await {
+            return (
+                StatusCode::OK,
+                [("content-type", content_type_for(&file_path))],
+                bytes,
+            )
+                .into_response();
+        }
+    }
+
+    let fallback = state.client_dir.join("404.html");
+    if let Ok(bytes) = tokio::fs::read(&fallback).await {
+        return (
+            StatusCode::NOT_FOUND,
+            [("content-type", "text/html; charset=utf-8")],
+            bytes,
+        )
+            .into_response();
+    }
+
+    (StatusCode::NOT_FOUND, "Not Found").into_response()
+}
+
 pub async fn start_embedded_server(
     port: u16,
-    client_dir: PathBuf,
+    _client_dir: PathBuf,
     state: Arc<AppState>,
 ) -> Result<(), String> {
-    let fallback_404 = client_dir.join("404.html");
-    let serve_dir = ServeDir::new(&client_dir)
-        .append_index_html_on_directories(true)
-        .fallback(ServeFile::new(fallback_404));
-
     let app = Router::new()
         .route("/", get(ws_or_index_handler))
-        .fallback_service(serve_dir)
+        .route("/{*path}", get(static_file_handler))
         .with_state(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

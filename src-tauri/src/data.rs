@@ -12,7 +12,6 @@ pub struct StaticData {
     pub material_uses: HashMap<String, Value>,
     pub engineers: Vec<Value>,
     pub blueprints: Vec<Value>,
-    pub blueprints_by_symbol: HashMap<String, Value>,
     pub coriolis_modules: HashMap<String, Value>,
 }
 
@@ -53,7 +52,6 @@ impl StaticData {
             materials,
             material_uses: index_by_symbol(&material_uses_arr),
             engineers,
-            blueprints_by_symbol: index_by_symbol(&blueprints),
             blueprints,
             coriolis_modules: index_by_symbol(&coriolis_modules_arr),
         }
