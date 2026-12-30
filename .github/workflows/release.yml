@@ -1,4 +1,4 @@
-name: Release Windows App (Tauri v2)
+name: Release Windows App (Pure-Rust Tauri v2)
 
 on:
   push:
@@ -29,13 +29,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Next.js client
+      - name: Build Next.js HUD Client
         run: npm run build:client
 
-      - name: Build local companion service
-        run: npm run build:service
-
-      - name: Build Tauri v2 Windows app & NSIS installer
+      - name: Build Pure-Rust Tauri v2 Windows App & NSIS Installer
         run: npx tauri build
 
       - name: Package portable ZIP and collect release assets
@@ -48,9 +45,8 @@ jobs:
           $port = "release-assets/portable"
           New-Item -ItemType Directory -Force -Path $port | Out-Null
           Copy-Item -Force "src-tauri/target/release/eddata-cockpit.exe" "$port/EDData-Cockpit.exe"
-          Copy-Item -Force "build/bin/EDData-Cockpit Service.exe" "$port/EDData-Cockpit Service.exe"
-          Copy-Item -Recurse -Force "build/bin/client" "$port/client"
-          Copy-Item -Recurse -Force "build/bin/data" "$port/data"
+          Copy-Item -Recurse -Force "build/client" "$port/client"
+          Copy-Item -Recurse -Force "src-tauri/data" "$port/data"
           Compress-Archive -Path "$port/*" -DestinationPath "release-assets/EDData-Cockpit-v$version-portable.zip" -CompressionLevel Optimal
           Remove-Item -Recurse -Force $port
 

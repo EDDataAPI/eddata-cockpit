@@ -1,9 +1,10 @@
 [package]
 name = "eddata-cockpit"
-version = "1.2.1"
-description = "EDData Cockpit - Native Windows Companion App & Second-Screen HUD for Elite Dangerous"
+version = "2.0.0"
+description = "EDData Cockpit - Pure-Rust Elite Dangerous Companion App & Second-Screen HUD"
 authors = ["gOOvER"]
 license = "ISC"
+repository = "https://github.com/EDDataAPI/eddata-cockpit"
 edition = "2021"
 
 [lib]
@@ -17,3 +18,23 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["fs"] }
+futures-util = "0.3"
+notify = "8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+moka = { version = "0.12", features = ["future"] }
+tts = "0.26"
+local-ip-address = "0.6"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+regex = "1"
+urlencoding = "2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

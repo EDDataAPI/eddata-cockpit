@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (2.0.0) — Pure-Rust Rewrite & Full Cleanup
+- Rewrote the entire companion backend in **100 % Pure Rust** inside `src-tauri/` using proven crates only (`tauri`, `tokio`, `axum`, `tower-http`, `notify`, `reqwest`, `moka`, `tts`, `local-ip-address`, `chrono`, `dirs`, `regex`, `urlencoding`) — completely eliminating the legacy Node.js `EDData-Cockpit Service.exe` (`@yao-pkg/pkg`) and legacy Go WebView2 launcher (`src/app/`).
+- Ported all 16 WebSocket handlers (`getCmdr`, `getCmdrStatus`, `getShipStatus`, `getSystem`, `getNavRoute`, `getMaterials`, `getInventory`, `getEngineers`, `getBlueprints`, `getLogEntries`, `getPreferences`, `setPreferences`, `getVoices`, `testVoice`, `hostInfo`, `getLoadingStatus`, `syncMessage`) plus live OS journal watching and native Windows SAPI TTS.
+- Removed `src/app/`, `src/service/`, legacy `pkg`/`Go`/`NSIS` build scripts, and 16 obsolete npm dependencies from `package.json`.
+- Created custom **EDData Cockpit** branding assets (`.github/assets/logo.png`, `.github/assets/social-banner.png`, and multi-size `src-tauri/icons/*`).
+
 ### Fixed (1.2.1)
 - Replaced ESM-only `yargs/yargs` in `src/service/main.js` with Node.js built-in `node:util` `parseArgs`, fixing an immediate `@yao-pkg/pkg` startup crash (`MODULE_NOT_FOUND`) that caused Tauri to wait 12s and open a blank window.
 - Prevented `EDData-Cockpit Service.exe` from exiting when no local Elite Dangerous journal directory exists yet.

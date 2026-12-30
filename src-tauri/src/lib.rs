@@ -1,12 +1,24 @@
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::process::{Child, Command};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+#![recursion_limit = "256"]
 
+mod api;
+mod data;
+mod handlers;
+mod journal;
+mod server;
+mod speech;
+
+use api::GalaxyClient;
+use data::{resolve_client_dir, resolve_data_dir, StaticData};
+use handlers::AppState;
+use journal::{resolve_elite_log_dir, BroadcastMessage, JournalStore};
+use speech::SpeechEngine;
+use std::net::TcpListener;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tokio::sync::broadcast;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -14,8 +26,7 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-struct ServiceState {
-    child: Mutex<Option<Child>>,
+struct RuntimeState {
     port: u16,
 }
 
@@ -53,81 +64,8 @@ fn pick_available_port(preferred: u16) -> u16 {
         .unwrap_or(preferred)
 }
 
-fn find_service_executable(app: &AppHandle) -> Option<PathBuf> {
-    let exe_name = "EDData-Cockpit Service.exe";
-
-    if let Ok(res_dir) = app.path().resource_dir() {
-        let candidate = res_dir.join(exe_name);
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-
-    if let Ok(current_exe) = std::env::current_exe() {
-        if let Some(dir) = current_exe.parent() {
-            let candidate = dir.join(exe_name);
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
-    }
-
-    None
-}
-
-fn spawn_companion_service(app: &AppHandle, port: u16) -> Option<Child> {
-    let port_str = port.to_string();
-
-    if let Some(service_exe) = find_service_executable(app) {
-        let mut cmd = Command::new(&service_exe);
-        cmd.args(["--port", &port_str]);
-        if let Some(dir) = service_exe.parent() {
-            cmd.current_dir(dir);
-        }
-        #[cfg(target_os = "windows")]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        return cmd.spawn().ok();
-    }
-
-    // Development fallback: spawn local Node.js companion service
-    let mut cmd = Command::new("node");
-    cmd.args(["src/service/main.js", "--port", &port_str]);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.spawn().ok()
-}
-
-fn wait_for_service(port: u16, timeout: Duration) -> bool {
-    let addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(150));
-    }
-    false
-}
-
-fn kill_service_tree(state: &ServiceState) {
-    if let Ok(mut guard) = state.child.lock() {
-        if let Some(mut child) = guard.take() {
-            let pid = child.id();
-            #[cfg(target_os = "windows")]
-            {
-                let mut kill = Command::new("taskkill");
-                kill.args(["/PID", &pid.to_string(), "/T", "/F"]);
-                kill.creation_flags(CREATE_NO_WINDOW);
-                let _ = kill.status();
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
 #[tauri::command]
-fn get_service_url(state: tauri::State<'_, ServiceState>) -> String {
+fn get_service_url(state: tauri::State<'_, RuntimeState>) -> String {
     format!("http://127.0.0.1:{}", state.port)
 }
 
@@ -138,16 +76,14 @@ fn open_external(url: String) {
 
 #[tauri::command]
 fn toggle_always_on_top(window: tauri::WebviewWindow) -> bool {
-    let current = window.is_always_on_top().unwrap_or(false);
-    let next = !current;
+    let next = !window.is_always_on_top().unwrap_or(false);
     let _ = window.set_always_on_top(next);
     next
 }
 
 #[tauri::command]
 fn toggle_fullscreen(window: tauri::WebviewWindow) -> bool {
-    let current = window.is_fullscreen().unwrap_or(false);
-    let next = !current;
+    let next = !window.is_fullscreen().unwrap_or(false);
     let _ = window.set_fullscreen(next);
     next
 }
@@ -156,10 +92,7 @@ pub fn run() {
     let port = pick_available_port(3300);
 
     let app = tauri::Builder::default()
-        .manage(ServiceState {
-            child: Mutex::new(None),
-            port,
-        })
+        .manage(RuntimeState { port })
         .invoke_handler(tauri::generate_handler![
             get_service_url,
             open_external,
@@ -167,14 +100,58 @@ pub fn run() {
             toggle_fullscreen
         ])
         .setup(move |app| {
-            let handle = app.handle();
-            let child = spawn_companion_service(handle, port);
-            if let Ok(mut guard) = app.state::<ServiceState>().child.lock() {
-                *guard = child;
-            }
+            let res_dir = app.path().resource_dir().ok();
+            let client_dir = resolve_client_dir(res_dir.clone());
+            let data_dir = resolve_data_dir(res_dir);
+            let log_dir = resolve_elite_log_dir();
 
-            // Wait briefly for the local companion HTTP/WebSocket service to listen
-            let _ = wait_for_service(port, Duration::from_secs(12));
+            let (bcast_tx, _) = broadcast::channel::<BroadcastMessage>(256);
+            let journal = JournalStore::new(log_dir, bcast_tx);
+            let static_data = Arc::new(StaticData::load(&data_dir));
+            let galaxy = GalaxyClient::new();
+            let speech = SpeechEngine::new();
+
+            let state = Arc::new(AppState {
+                port,
+                client_dir: client_dir.clone(),
+                journal: Arc::clone(&journal),
+                data: static_data,
+                galaxy,
+                speech: speech.clone(),
+                last_known_ship: Mutex::new(None),
+            });
+
+            // Start embedded Pure-Rust Axum HTTP + WebSocket server immediately
+            let server_state = Arc::clone(&state);
+            tauri::async_runtime::spawn(async move {
+                let _ = server::start_embedded_server(port, client_dir, server_state).await;
+            });
+
+            // Load Elite Dangerous journals in background and start native OS file watcher
+            let loader_state = Arc::clone(&state);
+            std::thread::spawn(move || {
+                loader_state.journal.initial_load(7);
+                let speech_for_log = loader_state.speech.clone();
+                let state_for_json = Arc::clone(&loader_state);
+                loader_state.journal.start_watcher(
+                    Arc::new(move |ev| speech_for_log.handle_log_event(ev)),
+                    Arc::new(move |stem| {
+                        if stem == "Status" {
+                            if let Some(status) = state_for_json.journal.get_json("Status") {
+                                let flags = handlers::decode_status_flags(&status);
+                                let on_board = flags
+                                    .get("inMainShip")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                state_for_json.speech.handle_flag_changes(&flags, on_board);
+                            }
+                        }
+                    }),
+                );
+            });
+
+            // Tiny pause so Axum TcpListener binds before WebView2 opens
+            std::thread::sleep(std::time::Duration::from_millis(80));
 
             let target_url: tauri::Url = format!("http://127.0.0.1:{}/", port).parse()?;
             let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target_url))
@@ -197,10 +174,14 @@ pub fn run() {
                 .build()?;
 
             // System Tray with quick controls
-            let show_item = MenuItem::with_id(app, "show", "Show EDData Cockpit", true, None::<&str>)?;
-            let pin_item = MenuItem::with_id(app, "pin", "Toggle Always on Top", true, None::<&str>)?;
-            let browser_item = MenuItem::with_id(app, "browser", "Open in Web Browser", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit EDData Cockpit", true, None::<&str>)?;
+            let show_item =
+                MenuItem::with_id(app, "show", "Show EDData Cockpit", true, None::<&str>)?;
+            let pin_item =
+                MenuItem::with_id(app, "pin", "Toggle Always on Top", true, None::<&str>)?;
+            let browser_item =
+                MenuItem::with_id(app, "browser", "Open in Web Browser", true, None::<&str>)?;
+            let quit_item =
+                MenuItem::with_id(app, "quit", "Quit EDData Cockpit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &pin_item, &browser_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -253,9 +234,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building EDData Cockpit");
 
-    app.run(|app_handle, event| {
+    app.run(|_app_handle, event| {
         if let RunEvent::Exit = event {
-            kill_service_tree(&app_handle.state::<ServiceState>());
+            // Pure-Rust in-process server stops cleanly with the process (zero orphaned child processes)
         }
     });
 }

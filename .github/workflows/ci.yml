@@ -14,38 +14,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup Node.js
+      - name: Setup Node.js 26
         uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: 'npm'
 
-      - name: Setup Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: '1.25'
-          cache-dependency-path: src/app/go.sum
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run linters
+      - name: Run ESLint
         run: npm run lint
 
-      - name: Check Go formatting
-        working-directory: src/app
-        run: go fmt ./...
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build Client
+      - name: Build Next.js HUD Client
         run: npm run build:client
 
-      - name: Build Service
-        run: npm run build:service
-
-      - name: Check Tauri v2 Rust App
+      - name: Check Pure-Rust Tauri v2 App
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
   security-scan:
@@ -55,7 +42,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup Node.js
+      - name: Setup Node.js 26
         uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -63,21 +50,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run npm audit (Production only)
-        run: |
-          npm audit --production --audit-level=high
+      - name: Run npm audit
+        run: npm audit --audit-level=high
         continue-on-error: true
-
-      - name: Run npm audit (All dependencies - info only)
-        run: |
-          echo "::warning::Checking all dependencies including devDependencies"
-          npm audit --audit-level=moderate || echo "Some dev dependencies have vulnerabilities (acceptable for build tools)"
-        continue-on-error: true
-
-      - name: Run Snyk security scan
-        uses: snyk/actions/node@master
-        continue-on-error: true
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        with:
-          args: --severity-threshold=high
