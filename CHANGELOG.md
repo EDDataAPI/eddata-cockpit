@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Added `SECURITY.md` and updated `.github/dependabot.yml` to track `npm`, `cargo` (`/src-tauri`), and `github-actions` (replacing legacy `gomod`).
+- Added npm `overrides` for `brace-expansion`, `css-what`, `domutils`, `glob`, `minimatch`, `parse5`, and `tar` to resolve all 39 Dependabot lockfile alerts (`npm audit` = 0 vulnerabilities).
+
 ### Fixed
 - Fixed `checkUpdate` in `src-tauri/src/api.rs` to compare semantic versions (`latest > current`) instead of `tag != current`, preventing older GitHub releases from being shown as updates when running a newer local build.
 
