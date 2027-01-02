@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Updated devDependencies (`fs-extra`, `png-to-ico`, `eslint-plugin-promise`, `eslint-plugin-n`), refreshed transitive npm dependencies in `package-lock.json` (`npm audit` = 0 vulnerabilities), and updated Rust crates in `src-tauri/Cargo.lock`.
 - Added `SECURITY.md` and updated `.github/dependabot.yml` to track `npm`, `cargo` (`/src-tauri`), and `github-actions` (replacing legacy `gomod`).
 - Added npm `overrides` for `brace-expansion`, `css-what`, `domutils`, `glob`, `minimatch`, `parse5`, and `tar` to resolve all 39 Dependabot lockfile alerts (`npm audit` = 0 vulnerabilities).
 
